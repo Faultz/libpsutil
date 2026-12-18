@@ -1,0 +1,13 @@
+# Build outputs
+ORBIS_Debug/
+ORBIS_Release/
+Prospero_Debug/
+Prospero_Release/
+x64/
+.vs/
+
+# Visual Studio per-user files
+*.user
+*.suo
+*.VC.db
+*.VC.opendb
