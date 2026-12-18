@@ -546,7 +546,7 @@ namespace psutil
 			}
 			else
 			{
-				res = sceNetPoolCreate("libpsutil http pool", 4_KB, 0);
+				res = sceNetPoolCreate("libpsutil http pool", 64_KB, 0);
 				if (res < 0)
 				{
 					LOG_ERROR("Failed to create net pool: 0x%08X\n", res);
@@ -557,7 +557,7 @@ namespace psutil
 
 				LOG_DEBUG("Created net pool: %i\n", internal::memory_id);
 
-				res = sceSslInit(128_KB);
+				res = sceSslInit(256_KB);
 				if (res < 0)
 				{
 					LOG_ERROR("Failed to initialize ssl: 0x%08X\n", res);
@@ -569,7 +569,7 @@ namespace psutil
 
 				LOG_DEBUG("Initialized ssl: %i\n", res);
 
-				res = sceHttpInit(internal::memory_id, internal::ssl_ctx, 64_KB);
+				res = sceHttpInit(internal::memory_id, internal::ssl_ctx, 256_KB);
 				if (res < 0)
 				{
 					LOG_ERROR("Failed to initialize http: 0x%08X\n", res);
