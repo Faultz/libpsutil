@@ -91,7 +91,7 @@ namespace psutil
 		void destroy_connection(connection conn);
 		void destroy_connections();
 
-		bool initialize(int http_context_override = PSUTIL_HTTP_CTX_DEFAULT);
+		bool initialize(int http_context_override = PSUTIL_HTTP_CTX_DEFAULT, size_t net_pool_size = 4_KB, size_t ssl_pool_size = 128_KB, size_t http_pool_size = 64_KB);
 		void finalize();
 	}
 }
