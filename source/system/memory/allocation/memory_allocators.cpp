@@ -426,13 +426,17 @@ namespace psutil
 
 			LOG_DEBUG("[direct_memory_allocator]: Unmapped memory at 0x%08lX\n", reinterpret_cast<uintptr_t>(map_start));
 
-			res = sceKernelReleaseDirectMemory(start, cached_size);
-			if (res < 0)
+			// Flexible memory goes back with the unmap; there is no direct allocation to release.
+			if (!flexible)
 			{
-				LOG_ERROR("[direct_memory_allocator]: Failed to release memory: 0x%X\n", res);
-			}
+				res = sceKernelReleaseDirectMemory(start, cached_size);
+				if (res < 0)
+				{
+					LOG_ERROR("[direct_memory_allocator]: Failed to release memory: 0x%X\n", res);
+				}
 
-			LOG_DEBUG("[direct_memory_allocator]: Released memory at 0x%08lX\n", start);
+				LOG_DEBUG("[direct_memory_allocator]: Released memory at 0x%08lX\n", start);
+			}
 
 			unregister_pa_owner();
 
@@ -441,6 +445,9 @@ namespace psutil
 
 		void direct_memory_allocator::initialize(size_t size, SceKernelMemoryType type, std::string name, size_t end, int protection)
 		{
+			// Set before anything can fail: callers test it to tell a failed allocation from a good one.
+			this->initialised = false;
+			this->flexible = false;
 			this->name = name;
 			this->cached_size = size;
 			this->current_size = size;
@@ -467,6 +474,33 @@ namespace psutil
 			set(mapStart, size, name);
 
 			LOG_DEBUG("[direct_memory_allocator]: Mapped memory at 0x%08lX\n", reinterpret_cast<uintptr_t>(mapStart));
+			this->initialised = true;
+		}
+
+		void direct_memory_allocator::initialize_flexible(size_t size, std::string name)
+		{
+			this->initialised = false;
+			this->name = name;
+			this->cached_size = size;
+			this->current_size = size;
+			this->start = 0;
+			this->flexible = true;
+
+			void* mapStart = nullptr;
+			const int res = sceKernelMapNamedFlexibleMemory(&mapStart, size, SCE_KERNEL_PROT_CPU_RW | SCE_KERNEL_PROT_GPU_RW, 0, name.data());
+			if (res < 0 || !mapStart)
+			{
+				LOG_ERROR("[direct_memory_allocator]: Failed to map %zu bytes of GPU-visible flexible memory: 0x%X\n", size, res);
+				return;
+			}
+
+			memset(mapStart, 0, size);
+
+			register_pa_owner(name);
+			set(mapStart, size, name);
+
+			LOG_INFO("[direct_memory_allocator]: %s: %zu KB of flexible memory with GPU access at 0x%08lX (no direct memory)\n",
+				name.c_str(), size >> 10, reinterpret_cast<uintptr_t>(mapStart));
 			this->initialised = true;
 		}
 

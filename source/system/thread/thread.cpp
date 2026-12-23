@@ -105,37 +105,66 @@ namespace psutil
 
 	namespace threading
 	{
-		static bool use_system_library = false;
-		static uintptr_t thread_offset = 0x0058248;
+		// libkernel is always module handle 0x2001: libkernel.sprx in games, libkernel_sys.sprx in
+		// system processes (GnmCompositor, ...), where loading "libkernel.sprx" by name fails.
+		static constexpr int k_libkernel_handle = 0x2001;
 
 		uintptr_t resolve_kernel_base()
 		{
-			auto libkernel = resolve::get_module_address<uint64_t>("libkernel.sprx");
-			if (!libkernel)
+			SceKernelModuleInfo info;
+			memset(&info, 0, sizeof(info));
+			info.size = sizeof(info);
+			if (sceKernelGetModuleInfo(k_libkernel_handle, &info) != 0)
 			{
-				LOG_WARNING("Failed to resolve libkernel base address from libkernel.sprx... attempting to find system library\n");
+				LOG_ERROR("Failed to resolve libkernel base address (module 0x%x)\n", k_libkernel_handle);
+				return 0;
+			}
+			return reinterpret_cast<uintptr_t>(info.segmentInfo[0].address);
+		}
 
-				libkernel = resolve::get_module_address<uint64_t>("libkernel_sys.sprx");
-				if (!libkernel)
-				{
-					LOG_ERROR("Failed to resolve libkernel base address from libkernel_sys.sprx, giving up.\n");
-					return 0;
-				}
+		// Head of libkernel's pthread list (the one pthread_suspend_all_np / pthread_resume_all_np
+		// walk through posix_thread::next). It used to be read at a fixed 0x58248, which only holds
+		// for some libkernel builds, and at offset 0 (libkernel's first code bytes) for
+		// libkernel_sys. pthread_resume_all_np loads it the same way in libkernel and libkernel_sys:
+		//   lea rax, [rip + head] (48 8D 05 rel32) ; mov rbx, [rax] (48 8B 18)
+		static posix_thread** thread_list_head()
+		{
+			static bool           searched = false;
+			static posix_thread** head     = nullptr;
+			if (searched)
+				return head;
+			searched = true;
 
-				use_system_library = true;
-				thread_offset = 0x0;
+			void* fn = nullptr;
+			if (sceKernelDlsym(k_libkernel_handle, "pthread_resume_all_np", &fn) != 0 || !fn)
+			{
+				LOG_ERROR("pthread_resume_all_np not found; thread enumeration unavailable\n");
+				return nullptr;
 			}
 
-			return libkernel;
+			const uint8_t* p = static_cast<const uint8_t*>(fn);
+			for (int i = 0; i < 0x80; i++)
+			{
+				if (p[i] == 0x48 && p[i + 1] == 0x8D && p[i + 2] == 0x05 && p[i + 7] == 0x48 && p[i + 8] == 0x8B && p[i + 9] == 0x18)
+				{
+					int32_t rel;
+					memcpy(&rel, p + i + 3, 4);
+					head = reinterpret_cast<posix_thread**>(const_cast<uint8_t*>(p + i + 7) + rel);
+					return head;
+				}
+			}
+
+			LOG_ERROR("thread list not found in pthread_resume_all_np; thread enumeration unavailable\n");
+			return nullptr;
 		}
 
 		posix_thread* get_thread(std::function<bool(posix_thread*)> callback)
 		{
 #if _SCE_TARGET_OS_ORBIS
-			auto resolved_kernel = resolve_kernel_base();
-			if (!resolved_kernel)
+			posix_thread** head = thread_list_head();
+			if (!head)
 				return nullptr;
-			auto cur_thread = *reinterpret_cast<posix_thread**>(resolve::get_absolute_address(thread_offset, resolved_kernel));
+			auto cur_thread = *head;
 			while (cur_thread != nullptr)
 			{
 				if(callback(cur_thread))

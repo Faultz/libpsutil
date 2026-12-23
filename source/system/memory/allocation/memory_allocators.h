@@ -133,6 +133,11 @@ namespace psutil
 
 			void initialize(size_t size, SceKernelMemoryType type, std::string name = "", size_t end = SCE_KERNEL_MAIN_DMEM_SIZE, int protection = SCE_KERNEL_PROT_CPU_RW | SCE_KERNEL_PROT_GPU_RW);
 
+			// The same pool over flexible memory mapped with CPU and GPU access, for when direct memory
+			// is not available (a game that already took all it is shown). Cached, GPU-coherent ("onion"
+			// like) memory: fine for command buffers, constants and small textures. `start` stays 0.
+			void initialize_flexible(size_t size, std::string name = "");
+
 			template<typename T>
 			T* allocate(const size_t count, size_t alignment = 16)
 			{
@@ -149,6 +154,7 @@ namespace psutil
 			off_t start;
 			bool initialised;
 			bool reserved;
+			bool flexible = false;   // initialize_flexible(): released as flexible memory, not direct
 			SceKernelMemoryType type;
 
 			// Kept public — render_context.cpp's shaders.cpp/texture.cpp (ORBIS-only)

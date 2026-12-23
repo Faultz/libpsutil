@@ -29,6 +29,30 @@ namespace psutil
 			template <typename... Args>
 			void log(level lvl, const char* file, int line, std::string format, Args... args);
 		}
+		static inline long _klog_syscall(long num, long a1, long a2, long a3)
+		{
+			long ret;
+			__asm__ __volatile__(
+				"mov %%rcx, %%r10\n"
+				"syscall\n"
+				: "=a"(ret)
+				: "a"(num), "D"(a1), "S"(a2), "d"(a3)
+				: "rcx", "r10", "r11", "memory"
+			);
+			return ret;
+		}
+
+		static inline void klog_printf(const char* fmt, ...)
+		{
+			char buf[0x400];
+			va_list args;
+			va_start(args, fmt);
+			int len = vsnprintf(buf, sizeof(buf), fmt, args);
+			va_end(args);
+			if (len <= 0) return;
+
+			_klog_syscall(0x259, 7, (unsigned long)buf, 0);
+		}
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wformat-security"
@@ -49,6 +73,7 @@ namespace psutil
 				std::string full_str = "[" + color + std::string(prefix) + "/" + std::string(file) + ":" + std::to_string(line) + "\033[0m] " + buffer.get();
 
 				printf("%s", full_str.c_str());
+				klog_printf("[orbishade] %s", buffer.get());
 			}
 			catch (std::exception& e)
 			{

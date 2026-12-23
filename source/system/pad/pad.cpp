@@ -138,9 +138,26 @@ namespace psutil
 			previous_button_mask = current_button_mask;
 		}
 
+		// Calls inside the two hooks right now. finalize() waits for this to drain before it
+		// frees the trampolines (the originals are called through them) and the callbacks.
+		std::atomic<int> in_flight{ 0 };
+
+		struct in_hook
+		{
+			in_hook()  { in_flight.fetch_add(1); }
+			~in_hook() { in_flight.fetch_sub(1); }
+		};
+
+		// Set by finalize(): a call that was already on its way in still reaches the original,
+		// but no longer the callback (which belongs to a caller tearing down).
+		std::atomic<bool> finalizing{ false };
+
 		int scePadReadState(int handle, ScePadData* data)
 		{
+			in_hook busy;
 			int res = scePadReadState_d.invoke<int>(handle, data);
+			if (finalizing.load())
+				return res;
 
 			// On failure the buffer was not written: it holds whatever the game left in it.
 			if (handle > 0 && res == SCE_OK)
@@ -157,7 +174,10 @@ namespace psutil
 
 		int scePadRead(int handle, ScePadData* data, int num)
 		{
+			in_hook busy;
 			int res = scePadRead_d.invoke<int>(handle, data, num);
+			if (finalizing.load())
+				return res;
 
 			// scePadRead returns how many samples it wrote, oldest first: 0 when nothing new arrived
 			// since the last read, negative on error. Only those are real; the rest of the buffer is
@@ -182,6 +202,7 @@ namespace psutil
 		void initialize(state::hook id, bool monitor, std::function<void(ScePadData*, int)> cb)
 		{
 			// set callback to be used in the hook.
+			finalizing.store(false);
 			callback[id] = cb;
 			should_monitor[id] = monitor;
 
@@ -246,9 +267,38 @@ namespace psutil
 			LOG_DEBUG("pad hook initialized: %s\n", pad_hook_name.data());
 		}
 
+		// Order matters: a game thread can be inside either hook (calling the original through
+		// its trampoline, or our callback) at any moment.
+		//  1. no new calls in, and calls already in skip the callback;
+		//  2. wait for the ones inside to leave;
+		//  3. only then free the trampolines and drop the callbacks.
 		void finalize()
 		{
+			finalizing.store(true);
+			detour_manager.disable("scePadRead");
+			detour_manager.disable("scePadReadState");
+
+			// A thread that took the patched jump just before the disable may not have counted
+			// itself in yet: give it a moment to.
+			sceKernelUsleep(20 * 1000);
+
+			const uint64_t start = sceKernelGetProcessTime();
+			while (in_flight.load() != 0)
+			{
+				if (sceKernelGetProcessTime() - start > 500000)
+				{
+					LOG_WARNING("pad: a hooked pad read did not return within 500 ms; removing the hooks anyway\n");
+					break;
+				}
+				sceKernelUsleep(1000);
+			}
+
 			detour_manager.clear();
+			for (int i = 0; i < state::max; i++)
+			{
+				callback[i] = nullptr;
+				should_monitor[i] = false;
+			}
 		}
 	}
 }
