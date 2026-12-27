@@ -25,6 +25,20 @@ namespace psutil
 			std::string message;
 		};
 
+		// How detours are put in. The default is MinHook, which writes a jump into the target's code. A program that can't
+		// or won't patch code sets its own before anything is hooked (Odyssey redirects the game's imports instead).
+		// target is the function's address; create gives back what calls the real one, or false.
+		struct backend
+		{
+			bool (*create)(void* target, void* replace, void** original);
+			bool (*enable)(void* target);
+			bool (*disable)(void* target);
+			void (*remove)(void* target);
+		};
+
+		void set_backend(const backend* b);   // nullptr: MinHook
+		bool has_backend();
+
 		class detour
 		{
 		public:

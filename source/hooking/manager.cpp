@@ -7,6 +7,21 @@ namespace psutil
 {
 	namespace hook
 	{
+		namespace
+		{
+			const backend* s_backend = nullptr;
+		}
+
+		void set_backend(const backend* b)
+		{
+			s_backend = b;
+		}
+
+		bool has_backend()
+		{
+			return s_backend != nullptr;
+		}
+
 		detour::detour(void* target, void* replace, bool enabled)
 		{
 			this->original = nullptr;
@@ -28,7 +43,7 @@ namespace psutil
 		{
 			if (this->target)
 			{
-				if (MH_EnableHook(this->target) != MH_OK)
+				if (s_backend ? !s_backend->enable(this->target) : MH_EnableHook(this->target) != MH_OK)
 				{
 					LOG_ERROR("Failed to enable hook\n");
 				}
@@ -39,7 +54,7 @@ namespace psutil
 		{
 			if (this->target)
 			{
-				if (MH_DisableHook(this->target) != MH_OK)
+				if (s_backend ? !s_backend->disable(this->target) : MH_DisableHook(this->target) != MH_OK)
 				{
 					LOG_ERROR("Failed to disable hook\n");
 				}
@@ -52,11 +67,22 @@ namespace psutil
 			this->replace = replace;
 
 			void* original_function = nullptr;
-			MH_STATUS status = MH_CreateHook(target, replace, &original_function);
-			if (status != MH_OK)
+			if (s_backend)
 			{
-				LOG_ERROR("Failed to create hook: %s\n", MH_StatusToString(status));
-				return false;
+				if (!s_backend->create(target, replace, &original_function))
+				{
+					this->target = nullptr;   // nothing to enable, disable or remove
+					return false;
+				}
+			}
+			else
+			{
+				MH_STATUS status = MH_CreateHook(target, replace, &original_function);
+				if (status != MH_OK)
+				{
+					LOG_ERROR("Failed to create hook: %s\n", MH_StatusToString(status));
+					return false;
+				}
 			}
 
 			LOG_SUCCESS("Hooked function at 0x%08llX\n", target);
@@ -89,7 +115,11 @@ namespace psutil
 
 		void detour::clear()
 		{
-			if (this->target)
+			if (!this->target)
+				return;
+			if (s_backend)
+				s_backend->remove(this->target);
+			else
 				MH_RemoveHook(this->target);
 		}
 

@@ -17,12 +17,19 @@ constexpr size_t operator"" _GB(unsigned long long size)
 	return static_cast<size_t>(size * 1024_MB);
 }
 
+// Declares `alias` as this module's import of the system function `symbol`, whatever the headers declare it as. At
+// namespace scope; needs the library's stub to be linked. reinterpret_cast<const void*>(&alias) is its address.
+#define PSUTIL_OWN_IMPORT(alias, symbol) extern "C" void alias() __asm__(symbol)
+
 namespace psutil
 {
 	namespace resolve
 	{
 		uintptr_t get_process_base();
 		uintptr_t get_export_address(const std::string& module, const std::string& function);
+		// `own`: the function's address as this module's import table has it (PSUTIL_OWN_IMPORT), bound by the system when
+		// the module was loaded. Used when there is one: sceKernelDlsym can be refused in a game's process.
+		uintptr_t get_export_address(const std::string& module, const std::string& function, const void* own);
 
 		size_t get_module_size(const std::string& module);
 		SceKernelModuleInfo get_module_info(const std::string& module = "");

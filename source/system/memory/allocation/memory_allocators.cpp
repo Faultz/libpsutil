@@ -414,6 +414,11 @@ namespace psutil
 
 		direct_memory_allocator::~direct_memory_allocator()
 		{
+			// Never mapped (initialize() failed, or the pointer constructor wasn't used): map_start and start
+			// are not ours. Zeroing / unmapping them would wipe whatever the process has there.
+			if (!initialised)
+				return;
+
 			clear();
 
 			memset(map_start, 0, cached_size);
@@ -458,6 +463,7 @@ namespace psutil
 			if (res < 0)
 			{
 				LOG_ERROR("[direct_memory_allocator]: Failed to map memory: 0x%X\n", res);
+				sceKernelReleaseDirectMemory(start, size);   // the destructor won't (not initialised)
 				return;
 			}
 

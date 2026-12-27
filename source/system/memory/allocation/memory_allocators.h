@@ -92,8 +92,8 @@ namespace psutil
 				bool operator()(const Chunk* lhs, const Chunk* rhs) const;
 			};
 
-			void* map_start;
-			size_t cached_size;
+			void* map_start = nullptr;
+			size_t cached_size = 0;
 			size_t current_size;
 			std::string name;
 			std::mutex mtx;
@@ -146,9 +146,9 @@ namespace psutil
 			void* allocate(const sce::Agc::SizeAlign& sizeAlign, const std::string& name = "");
 #endif
 
-			off_t start;
-			bool initialised;
-			bool reserved;
+			off_t start = 0;
+			bool initialised = false;
+			bool reserved = false;
 			SceKernelMemoryType type;
 
 			// Kept public — render_context.cpp's shaders.cpp/texture.cpp (ORBIS-only)

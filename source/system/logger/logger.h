@@ -29,6 +29,19 @@ namespace psutil
 			template <typename... Args>
 			void log(level lvl, const char* file, int line, std::string format, Args... args);
 		}
+		
+		inline void klog(const char* fmt, ...)
+		{
+			char Buffer[0x200];
+
+			//Create full string from va list.
+			va_list args;
+			va_start(args, fmt);
+			vsprintf(Buffer, fmt, args);
+			va_end(args);
+
+			sceKernelDebugOutText(0, Buffer);
+		}
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wformat-security"
@@ -48,11 +61,13 @@ namespace psutil
 				// Format the message to include file and line information
 				std::string full_str = "[" + color + std::string(prefix) + "/" + std::string(file) + ":" + std::to_string(line) + "\033[0m] " + buffer.get();
 
-				printf("%s", full_str.c_str());
+				klog("%s", full_str.c_str());
+
+				//printf("%s", full_str.c_str());
 			}
 			catch (std::exception& e)
 			{
-				printf("Failed to format string: %s\n", e.what());
+				klog("Failed to format string: %s\n", e.what());
 			}
 		}
 #pragma clang diagnostic pop

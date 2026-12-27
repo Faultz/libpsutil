@@ -5,6 +5,7 @@
 #pragma comment(lib, "libSceUserService_stub_weak.a")
 #pragma comment(lib, "libSceUserService_gen_stub_weak.a")
 #include "resolve.h"
+#include "../logger/logger.h"
 
 #include "UserServiceExt.h"
 
@@ -30,18 +31,26 @@ namespace psutil
 			auto library = sceKernelLoadStartModule(module.c_str(), 0, nullptr, 0, nullptr, nullptr);
 			if (library < 0)
 			{
-				printf("sceKernelLoadStartModule(%s) failed: 0x%08X\n", module.c_str(), library);
+				LOG_ERROR("sceKernelLoadStartModule(%s) failed: 0x%08X\n", module.c_str(), library);
 				return 0;
 			}
 
 			void* address = nullptr;
-			if(sceKernelDlsym(library, function.c_str(), &address) < 0)
+			const int res = sceKernelDlsym(library, function.c_str(), &address);
+			if (res < 0)
 			{
-				printf("sceKernelDlsym(%s) failed\n", function.c_str());
+				LOG_ERROR("sceKernelDlsym(%s, module 0x%X) failed: 0x%08X\n", function.c_str(), library, res);
 				return 0;
 			}
 
 			return reinterpret_cast<uintptr_t>(address);
+		}
+
+		uintptr_t get_export_address(const std::string& module, const std::string& function, const void* own)
+		{
+			if (own)
+				return reinterpret_cast<uintptr_t>(own);
+			return get_export_address(module, function);
 		}
 
 		size_t get_module_size(const std::string& module)

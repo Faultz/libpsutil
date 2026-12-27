@@ -12,6 +12,9 @@
 
 #include <video_out.h>
 
+PSUTIL_OWN_IMPORT(own_scePadRead, "scePadRead");
+PSUTIL_OWN_IMPORT(own_scePadReadState, "scePadReadState");
+
 namespace psutil
 {
 	namespace pad
@@ -225,17 +228,25 @@ namespace psutil
 
 			LOG_DEBUG("initializing pad hook: %s\n", pad_hook_name.data());
 
-			auto scePadReadStateAddr = resolve::get_export_address("libScePad.sprx", pad_hook_name);
+			auto scePadReadStateAddr = resolve::get_export_address("libScePad.sprx", pad_hook_name,
+				id == state::read ? reinterpret_cast<const void*>(&own_scePadRead) : reinterpret_cast<const void*>(&own_scePadReadState));
+			if (!scePadReadStateAddr)
+			{
+				LOG_ERROR("pad: %s not found: not hooked\n", pad_hook_name.data());
+				return;
+			}
 
 			switch (id)
 			{
 			case state::read:
-				detour_manager.create("scePadRead", scePadReadStateAddr, scePadRead);
+				if (!detour_manager.create("scePadRead", scePadReadStateAddr, scePadRead))
+					return;
 				scePadRead_d = *detour_manager.get("scePadRead");
 				detour_manager.enable("scePadRead");
 				break;
 			case state::read_state:
-				detour_manager.create("scePadReadState", scePadReadStateAddr, scePadReadState);
+				if (!detour_manager.create("scePadReadState", scePadReadStateAddr, scePadReadState))
+					return;
 				scePadReadState_d = *detour_manager.get("scePadReadState");
 				detour_manager.enable("scePadReadState");
 				break;
